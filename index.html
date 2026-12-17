@@ -384,7 +384,7 @@ ul.punkte li{margin:.35rem 0}
     $("z-jetzt").textContent = zeit(audio.currentTime);
     $("pos").value = Math.round((audio.currentTime / d) * 1000); balken();
   });
-  audio.addEventListener("ended", function () { if (aktuell + 1 < reihe.length) waehlen(aktuell + 1, true); else knopf(false); });
+  audio.addEventListener("ended", function () { waehlen(aktuell + 1 < reihe.length ? aktuell + 1 : 0, true); });
 
   var DEMO = { link: "", folgen: [
     { titel: "Beispiel: Grenzen setzen, mit Regen", typ: "full", datum: "2026-12-17T10:00:00Z", dauer: 5400, mp3: "", bild: "", absaetze: ["Das ist nur eine Vorschau. Hier steht später die Beschreibung der Folge."] },
