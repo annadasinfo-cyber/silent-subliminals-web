@@ -118,6 +118,12 @@ details.text{margin-top:1rem;border-top:1px solid rgba(234,211,156,.25);padding-
 details.text summary{cursor:pointer;color:var(--beige);text-transform:uppercase;letter-spacing:.16em;font-size:.8rem}
 details.text p{font-size:.92rem;color:var(--hell)}
 
+.kino{margin:0 0 1.2rem;border:1px solid var(--rand);border-radius:6px;overflow:hidden;background:#000}
+.kino video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.kino p{margin:0;padding:.8rem 1rem;font-size:.9rem;color:var(--leise)}
+.imvideo .steuer,.imvideo .pegel{display:none}
+.vk{appearance:none;margin-top:.9rem;background:none;border:1px solid var(--rand);color:var(--beige);padding:.45rem 1rem;border-radius:8px;cursor:pointer;text-transform:uppercase;letter-spacing:.14em;font-size:.78rem}
+.vk:hover{background:rgba(234,211,156,.14);color:#fff4d6}
 .liste{list-style:none;margin:1.4rem 0 0;padding:0;border-top:1px solid rgba(234,211,156,.25)}
 .liste li{border-bottom:1px solid rgba(234,211,156,.18)}
 .liste button{appearance:none;background:none;border:0;width:100%;text-align:left;padding:.8rem .2rem;cursor:pointer;display:flex;gap:1rem;justify-content:space-between;align-items:baseline}
@@ -267,6 +273,7 @@ ul.punkte li{margin:.35rem 0}
     reihe = folgen; // neueste zuerst
     if (d.link) { $("ueberall").href = d.link; $("ueberall").hidden = false; }
     $("spieler-feld").innerHTML =
+      '<div class="kino" id="kino" hidden><video id="kinovideo" controls playsinline preload="none"></video><p id="kinofehler" hidden>Das Video lässt sich gerade nicht laden. Du kannst die Folge auch nur als Ton hören.</p></div>' +
       '<div class="spieler">' +
         '<div id="coverfeld"></div>' +
         '<div>' +
@@ -277,11 +284,13 @@ ul.punkte li{margin:.35rem 0}
             '<div class="leiste"><input type="range" id="pos" min="0" max="1000" value="0" step="1" aria-label="Position"><div class="zeiten"><span id="z-jetzt">0:00</span><span id="z-ende">0:00</span></div></div>' +
           '</div>' +
           '<div class="pegel" id="f-hinweis">Leise genügt. Wähle eine angenehme Lautstärke.</div>' +
+          '<button class="vk" id="vk" hidden>als Video ansehen</button>' +
         '</div>' +
       '</div>' +
       '<div id="f-text"></div>' +
       '<ul class="liste" id="liste"></ul>';
     $("play").onclick = umschalten;
+    $("vk").onclick = function () { if ($("kino").hidden) videoAn(reihe[aktuell]); else videoAus(); };
     $("pos").addEventListener("input", function () {
       if (audio.duration) audio.currentTime = (this.value / 1000) * audio.duration;
       balken();
@@ -305,6 +314,8 @@ ul.punkte li{margin:.35rem 0}
     var f = reihe[i]; if (!f) return;
     aktuell = i;
     audio.pause();
+    videoAus();
+    $("vk").hidden = !f.video;
     audio.src = f.mp3 || "";
     $("f-titel").textContent = f.titel;
     $("f-angaben").textContent = [datum(f.datum), f.dauer ? dauer(f.dauer) : ""].filter(Boolean).join("  ·  ");
@@ -328,8 +339,44 @@ ul.punkte li{margin:.35rem 0}
     b.innerHTML = spielt ? ICON_PAUSE : ICON_PLAY;
     b.setAttribute("aria-label", spielt ? "Pause" : "Abspielen");
   }
+  // ---- Video (HLS von rss.com): Safari spielt es direkt, sonst hilft hls.js ----
+  var hlsLaden = null, hlsJetzt = null;
+  function hlsHolen() {
+    if (!hlsLaden) hlsLaden = new Promise(function (ok, fehl) {
+      var sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+      sc.onload = function () { ok(window.Hls); }; sc.onerror = fehl;
+      document.head.appendChild(sc);
+    });
+    return hlsLaden;
+  }
+  function videoAus() {
+    var kv = $("kinovideo"); if (!kv) return;
+    try { kv.pause(); } catch (e) {}
+    if (hlsJetzt) { hlsJetzt.destroy(); hlsJetzt = null; }
+    kv.removeAttribute("src"); try { kv.load(); } catch (e) {}
+    $("kino").hidden = true; $("kinofehler").hidden = true;
+    $("spieler-feld").classList.remove("imvideo");
+    $("vk").textContent = "als Video ansehen";
+  }
+  function videoFehler() { $("kinofehler").hidden = false; }
+  function videoAn(f) {
+    if (!f || !f.video) return;
+    var kv = $("kinovideo");
+    audio.pause();
+    $("kino").hidden = false; $("kinofehler").hidden = true;
+    $("spieler-feld").classList.add("imvideo");
+    $("vk").textContent = "zurück zum Ton";
+    if (kv.canPlayType("application/vnd.apple.mpegurl")) { kv.src = f.video; kv.play().catch(function () {}); return; }
+    hlsHolen().then(function (Hls) {
+      if (!(Hls && Hls.isSupported())) throw new Error("kein HLS");
+      hlsJetzt = new Hls(); hlsJetzt.attachMedia(kv); hlsJetzt.loadSource(f.video);
+      hlsJetzt.once(Hls.Events.MANIFEST_PARSED, function () { kv.play().catch(function () {}); });
+      hlsJetzt.on(Hls.Events.ERROR, function (e, d) { if (d && d.fatal) videoFehler(); });
+    }).catch(videoFehler);
+  }
   function umschalten() { if (audio.paused) audio.play().catch(function () {}); else audio.pause(); }
-  audio.addEventListener("play", function () { knopf(true); });
+  audio.addEventListener("play", function () { knopf(true); var kv = $("kinovideo"); if (kv && !$("kino").hidden) videoAus(); });
   audio.addEventListener("pause", function () { knopf(false); });
   audio.addEventListener("loadedmetadata", function () { if (audio.duration && isFinite(audio.duration)) $("z-ende").textContent = zeit(audio.duration); });
   audio.addEventListener("timeupdate", function () {
